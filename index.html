@@ -1,132 +1,3 @@
-
-<!doctype html>
-<html lang="tr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#07101f">
-<title>AstroPosition</title>
-<style>
-:root {
- color-scheme:dark;
- --bg:#07101f;
- --cyan:#63ddff;
- --muted:#a6b6ce;
- --white:#f4f7ff;
-}
-* {box-sizing:border-box}
-body {
- margin:0;
- background:radial-gradient(ellipse at top,#18365a,#07101f 60%);
- color:var(--white);
- font-family:system-ui,sans-serif;
-}
-main {
- max-width:650px;
- margin:auto;
- padding:24px 16px 40px;
- display:grid;
- gap:14px;
-}
-header {text-align:center;padding:12px}
-.logo {color:var(--cyan);font-size:12px;letter-spacing:.2em;font-weight:800}
-h1 {margin:8px 0;font-size:29px}
-.sub,.small {color:var(--muted);font-size:12px}
-.panel {
- background:linear-gradient(145deg,#172b49,#101d33);
- border:1px solid #294363;
- border-radius:19px;
- padding:18px;
-}
-.label {color:var(--cyan);font-size:12px;letter-spacing:.12em;font-weight:800}
-.readings {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
-.reading {background:#0b1729;border-radius:14px;padding:14px;text-align:center}
-.num {font-size:30px;font-weight:750;font-variant-numeric:tabular-nums}
-button {
- border:0;border-radius:13px;padding:13px;
- background:var(--cyan);color:#061321;
- font-weight:800;font-size:14px;width:100%;
-}
-button.secondary {background:#203958;color:var(--white);border:1px solid #365575}
-.status {
- font-size:12px;line-height:1.5;color:var(--muted);
- background:#0b1729;border-radius:12px;padding:12px;
-}
-.list {display:grid;gap:9px}
-.planet {
- display:grid;grid-template-columns:1fr auto;gap:8px;
- align-items:center;background:#0b1729;
- border:1px solid #263d5a;border-radius:13px;padding:12px;
-}
-.planet strong {display:block}
-.coords {text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
-.planet button {grid-column:1/-1;padding:9px}
-.selected {border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan)}
-.note {font-size:12px;color:var(--muted);line-height:1.55}
-</style>
-</head>
-<body>
-<main>
-
-<header>
- <div class="logo">✦ ASTRONOMY IN YOUR POCKET ✦</div>
- <h1>AstroPosition</h1>
- <div class="sub">CANLI GÖKYÜZÜ REHBERİ</div>
-</header>
-
-<section class="panel">
- <div class="label">TELEFONUN ÜST KENARI</div>
- <div class="readings">
-  <div class="reading">
-   <div class="small">AZİMUT</div>
-   <div class="num" id="phoneAz">---°</div>
-  </div>
-  <div class="reading">
-   <div class="small">YÜKSEKLİK</div>
-   <div class="num" id="phoneAlt">---°</div>
-  </div>
- </div>
- <div class="small" style="text-align:center;margin-top:10px">
-  Telefonun üst kenarının baktığı yön hedeflenir.
- </div>
-</section>
-
-<button id="sensorBtn">TELEFON SENSÖRLERİNİ BAŞLAT</button>
-
-<section class="panel">
- <div class="label">GÖZLEMCİ KONUMU</div>
- <div id="loc" class="status" style="margin:10px 0">
-  Gezegen konumları için konum izni gerekiyor.
- </div>
- <button id="locBtn" class="secondary">KONUMUMU AL</button>
-</section>
-
-<section class="panel">
- <div class="label">CANLI GÖKYÜZÜ KONUMU</div>
- <div class="small" style="margin:7px 0 12px">
-  Azimut kuzeyden saat yönünde, yükseklik ufuktan yukarıdır.
-  Veriler 5 saniyede bir yenilenir.
- </div>
- <div id="targetInfo" class="status" style="margin-bottom:10px">
-  Henüz hedef seçilmedi.
- </div>
- <div id="planets" class="list">
-  <div class="status">Önce konumunu al.</div>
- </div>
-</section>
-
-<div id="status" class="status">
- İpucu: Telefonun üst kenarını gökyüzündeki hedefe doğrult.
-</div>
-
-<div class="note">
- Gezegen koordinatları GPS konumuna ve cihaz saatine göre hesaplanır.
- Konum yalnızca bu sayfada hesaplama için kullanılır.
- Sensör doğruluğu telefon modeline ve tarayıcıya bağlıdır.
-</div>
-
-</main>
-
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
 
 <script>
@@ -135,6 +6,7 @@ const $ = id => document.getElementById(id);
 let observer = null;
 let selected = null;
 let watchTimer = null;
+let latestCoords = {};
 
 const bodies = window.Astronomy ? [
  ['Güneş', Astronomy.Body.Sun],
@@ -151,11 +23,30 @@ const bodies = window.Astronomy ? [
 const fmt = n =>
  (n >= 0 ? '+' : '') + n.toFixed(1) + '°';
 
+function normalizeAngle360(deg) {
+ return ((deg % 360) + 360) % 360;
+}
+
+function normalizeDelta180(deg) {
+ return ((deg + 540) % 360) - 180;
+}
+
+function getScreenAngle() {
+ if (screen.orientation && typeof screen.orientation.angle === 'number') {
+  return screen.orientation.angle;
+ }
+ if (typeof window.orientation === 'number') {
+  return window.orientation;
+ }
+ return 0;
+}
+
 function updatePlanets() {
  if (!observer || !window.Astronomy) return;
 
  const now = new Date();
  const rows = [];
+ latestCoords = {};
 
  for (const [name, body] of bodies) {
   try {
@@ -167,14 +58,19 @@ function updatePlanets() {
     now, observer, eq.ra, eq.dec, 'normal'
    );
 
-   const az = ((hor.azimuth % 360) + 360) % 360;
+   const az = normalizeAngle360(hor.azimuth);
 
    rows.push({
     name,
     az,
     alt: hor.altitude
    });
-  } catch(e) {
+
+   latestCoords[name] = {
+    az,
+    alt: hor.altitude
+   };
+  } catch (e) {
    console.warn(name, e);
   }
  }
@@ -183,7 +79,6 @@ function updatePlanets() {
 
  for (const p of rows) {
   const item = document.createElement('div');
-
   item.className =
    'planet' + (selected === p.name ? ' selected' : '');
 
@@ -266,66 +161,81 @@ $('locBtn').onclick = () => {
   err => {
    $('loc').textContent =
     'Konum alınamadı: ' +
-    ({1:'İzin reddedildi.',2:'Konum bulunamadı.',3:'Zaman aşımı.'}[err.code] || err.message);
+    ({
+     1: 'İzin reddedildi.',
+     2: 'Konum bulunamadı.',
+     3: 'Zaman aşımı.'
+    }[err.code] || err.message);
   },
   {
-   enableHighAccuracy:true,
-   timeout:15000,
-   maximumAge:30000
+   enableHighAccuracy: true,
+   timeout: 15000,
+   maximumAge: 30000
   }
  );
 };
-
-// Telefonun üst kenarının yönünü hesaplama.
-// Sensör eksenleri üreticiye göre değişebildiğinden
-// bu ilk sürümde cihaz üzerinde test edilmelidir.
 
 let smoothAz = null;
 let smoothAlt = null;
 
 function circularAverage(oldValue, newValue, factor) {
  if (oldValue === null) return newValue;
-
- const diff =
-  ((newValue - oldValue + 540) % 360) - 180;
-
- return (oldValue + diff * factor + 360) % 360;
+ const diff = normalizeDelta180(newValue - oldValue);
+ return normalizeAngle360(oldValue + diff * factor);
 }
 
 function handleOrientation(e) {
  let az = null;
  let alt = null;
 
- if (typeof e.webkitCompassHeading === 'number') {
-  az = e.webkitCompassHeading;
- } else if (
-  e.absolute === true &&
-  typeof e.alpha === 'number'
- ) {
-  az = (360 - e.alpha) % 360;
+ // 1. Azimut hesabı (iOS webkitCompassHeading veya alpha)
+ if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)) {
+  az = normalizeAngle360(e.webkitCompassHeading);
+ } else if (typeof e.alpha === 'number' && Number.isFinite(e.alpha)) {
+  az = normalizeAngle360(360 - e.alpha);
  }
 
- // Yaklaşık portre konum hesabı.
- // Tam 3B üst kenar hesabı için cihaz sensör eksenlerinin
- // kalibrasyonu ve ekran dönüşü de hesaba katılmalıdır.
- if (typeof e.beta === 'number') {
-  alt = -e.beta;
+ if (az !== null) {
+  az = normalizeAngle360(az + getScreenAngle());
  }
 
- if (az !== null && Number.isFinite(az)) {
-  smoothAz = circularAverage(smoothAz, az, 0.2);
-
-  $('phoneAz').textContent =
-   smoothAz.toFixed(1) + '°';
+ // 2. Telefonun üst kenarının yükseklik açısı (beta üzerinden)
+ if (typeof e.beta === 'number' && Number.isFinite(e.beta)) {
+  let b = e.beta;
+  if (b > 90) b = 180 - b;
+  if (b < -90) b = -180 - b;
+  alt = Math.max(-90, Math.min(90, b));
  }
 
- if (alt !== null && Number.isFinite(alt)) {
+ if (az !== null) {
+  smoothAz = circularAverage(smoothAz, az, 0.25);
+  $('phoneAz').textContent = smoothAz.toFixed(1) + '°';
+ }
+
+ if (alt !== null) {
   smoothAlt = smoothAlt === null
    ? alt
-   : smoothAlt + (alt - smoothAlt) * 0.2;
+   : smoothAlt + (alt - smoothAlt) * 0.25;
+  $('phoneAlt').textContent = fmt(smoothAlt);
+ }
 
-  $('phoneAlt').textContent =
-   fmt(Math.max(-90, Math.min(90, smoothAlt)));
+ // Hedef seçildiyse yönlendirme rehberi
+ if (selected && latestCoords[selected] && smoothAz !== null && smoothAlt !== null) {
+  const t = latestCoords[selected];
+  const dAz = normalizeDelta180(t.az - smoothAz);
+  const dAlt = t.alt - smoothAlt;
+
+  const hText = Math.abs(dAz) <= 2
+   ? 'Yatay hizada'
+   : (dAz > 0 ? `Sağa ${dAz.toFixed(0)}°` : `Sola ${Math.abs(dAz).toFixed(0)}°`);
+
+  const vText = Math.abs(dAlt) <= 2
+   ? 'Dikey hizada'
+   : (dAlt > 0 ? `Yukarı ${dAlt.toFixed(0)}°` : `Aşağı ${Math.abs(dAlt).toFixed(0)}°`);
+
+  $('status').textContent =
+   `${selected}: ${hText}, ${vText} (Hedef Az ${t.az.toFixed(1)}°, Yük ${fmt(t.alt)})`;
+  return;
  }
 
  $('status').textContent =
@@ -360,10 +270,9 @@ $('sensorBtn').onclick = async () => {
   );
 
   $('sensorBtn').textContent = 'SENSÖRLER AÇIK';
-
- } catch(e) {
+ } catch (e) {
   $('status').textContent =
-   e.message + ' Chrome site ayarlarını kontrol et.';
+   e.message + ' Tarayıcı ve site sensör izinlerini kontrol et.';
  }
 };
 
@@ -372,5 +281,3 @@ if (!window.Astronomy) {
   '<div class="status">Astronomi kütüphanesi yüklenemedi. İnternet bağlantısını kontrol et.</div>';
 }
 </script>
-</body>
-</html>
