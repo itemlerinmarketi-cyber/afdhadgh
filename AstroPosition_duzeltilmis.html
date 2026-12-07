@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07101f">
+<title>AstroPosition</title>
+<style>
+:root{color-scheme:dark;--bg:#07101f;--panel:#111f38;--cyan:#63ddff;--muted:#9aacc8;--white:#f3f7ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#142b4c 0,#07101f 55%);color:var(--white);font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center}
+main{width:min(100%,520px);padding:28px 20px 36px;display:flex;flex-direction:column;gap:16px}
+header{text-align:center;padding:12px 0 18px}
+.logo{font-size:12px;letter-spacing:.28em;color:var(--cyan);font-weight:800}
+h1{font-size:28px;margin:8px 0 4px}
+.sub{font-size:12px;color:var(--muted);letter-spacing:.08em}
+.panel{background:linear-gradient(145deg,#172946,#101b31);border:1px solid #28405e;border-radius:22px;padding:22px 16px;text-align:center;box-shadow:0 12px 30px #0003}
+.label{font-size:13px;color:var(--cyan);font-weight:750;letter-spacing:.13em}
+.value{font-size:clamp(48px,14vw,68px);font-weight:750;line-height:1.2;margin:8px 0;color:var(--white);font-variant-numeric:tabular-nums}
+.hint{font-size:12px;color:var(--muted)}
+.direction{text-align:center;font-size:22px;font-weight:700;padding:6px}
+button{border:0;border-radius:16px;background:var(--cyan);color:#061321;font-size:16px;font-weight:800;padding:16px;cursor:pointer}
+button:disabled{opacity:.6}
+.status{background:#0d192b;border:1px solid #243650;border-radius:14px;padding:14px;color:var(--muted);font-size:13px;line-height:1.5;text-align:center}
+.note{font-size:12px;color:var(--muted);line-height:1.55;padding:0 4px}
+footer{text-align:center;color:#6f829f;font-size:11px}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="logo">✦ ASTRONOMY IN YOUR POCKET ✦</div>
+ <h1>AstroPosition</h1>
+ <div class="sub">CANLI AZİMUT &amp; YÜKSEKLİK ÖLÇER</div>
+</header>
+
+<section class="panel">
+ <div class="label">AZİMUT</div>
+ <div class="value" id="az">---.-°</div>
+ <div class="hint">Kuzey 0° · Doğu 90° · Güney 180° · Batı 270°</div>
+</section>
+<section class="panel">
+ <div class="label">YÜKSEKLİK</div>
+ <div class="value" id="alt">---.-°</div>
+ <div class="hint">Ufuk 0° · Zenit +90° · Nadir −90°</div>
+</section>
+<div class="direction" id="direction">Yön bekleniyor…</div>
+<button id="start">SENSÖRLERİ BAŞLAT</button>
+<div class="status" id="status">Başlat düğmesine dokun. Tarayıcı sensör erişimi isterse izin ver.</div>
+<div class="note">
+<strong>Kullanım:</strong> Telefonu gökyüzündeki hedefe doğrult. Azimut manyetik pusula yönüdür. Yükseklik hesabı telefonun yön sensörlerinden yapılır; cihaz ve tarayıcıya göre değişebilir.
+<br><br>
+<strong>Kalibrasyon:</strong> Metal eşyalardan, hoparlörlerden ve mıknatıslardan uzaklaş. Pusula saparsa telefonu havada yavaşça 8 çizerek hareket ettir.
+<br><br>
+Bu sayfa konum veya internet istemez. Sensör desteği tarayıcıya bağlıdır; bazı telefonlarda dosyayı doğrudan açmak yerine HTTPS üzerinden sunmak gerekebilir.
+</div>
+<footer>AstroPosition · Telefon sensörleriyle çalışır</footer>
+</main>
+<script>
+const azEl=document.getElementById('az');
+const altEl=document.getElementById('alt');
+const dirEl=document.getElementById('direction');
+const statusEl=document.getElementById('status');
+const startBtn=document.getElementById('start');
+let started=false, lastHeading=null, lastAltitude=null;
+
+function direction(deg){
+ const names=['Kuzey','Kuzeydoğu','Doğu','Güneydoğu','Güney','Güneybatı','Batı','Kuzeybatı'];
+ return names[Math.round(deg/45)%8];
+}
+function norm(v){return ((v%360)+360)%360;}
+function onOrientation(e){
+ let heading=null;
+ // Chrome/Android may expose a compass heading on some devices.
+ if(typeof e.webkitCompassHeading==='number'){
+   heading=norm(e.webkitCompassHeading);
+ } else if(e.absolute===true && typeof e.alpha==='number'){
+   heading=norm(360-e.alpha);
+ }
+ if(heading!==null){
+   lastHeading=heading;
+   azEl.textContent=heading.toFixed(1)+'°';
+   dirEl.textContent=direction(heading);
+ }
+ // Portrait approximation: beta=90° is approximately level with the rear
+ // camera pointing horizontally; tilting the top edge upward raises altitude.
+ if(typeof e.beta==='number'){
+   let alt=e.beta-90;
+   // Account for portrait/landscape screen orientation where available.
+   const angle=(screen.orientation && typeof screen.orientation.angle==='number')?screen.orientation.angle:0;
+   if(angle===180) alt=90-e.beta;
+   if(angle===90 || angle===270){
+     if(typeof e.gamma==='number') alt=(angle===90?e.gamma:-e.gamma);
+   }
+   alt=Math.max(-90,Math.min(90,alt));
+   lastAltitude=alt;
+   altEl.textContent=(alt>=0?'+':'')+alt.toFixed(1)+'°';
+ }
+ if(lastHeading===null){
+   statusEl.textContent='Hareket sensörü çalışıyor; pusula başlığı sağlanmadı. Mutlak yön sensörü veya webkit pusula desteği gerekli.';
+ } else {
+   statusEl.textContent='Canlı sensör verisi alınıyor. Manyetik alanlar pusula doğruluğunu etkileyebilir.';
+ }
+}
+async function start(){
+ if(started)return;
+ startBtn.disabled=true;
+ try{
+   if(typeof DeviceOrientationEvent==='undefined'){
+     throw new Error('Bu tarayıcı cihaz yönü sensörünü desteklemiyor.');
+   }
+   // Android tarayıcıları genellikle iOS tarzı requestPermission API'sini kullanmaz.
+   const isAndroid = /Android/i.test(navigator.userAgent);
+   if(!isAndroid && typeof DeviceOrientationEvent.requestPermission==='function'){
+     const permission=await DeviceOrientationEvent.requestPermission();
+     if(permission!=='granted') {
+       throw new Error('Tarayıcı sensör erişimini reddetti. Site ayarlarından Hareket/Yön sensörlerine izin ver.');
+     }
+   }
+   if(!window.isSecureContext && location.protocol !== 'file:') {
+     throw new Error('Sensör erişimi için HTTPS bağlantısı kullan.');
+   }
+   window.addEventListener('deviceorientationabsolute',onOrientation,true);
+   window.addEventListener('deviceorientation',onOrientation,true);
+   started=true;
+   startBtn.textContent='SENSÖRLER AKTİF';
+   statusEl.textContent='Sensör dinleyicileri açıldı. Değerler değişmiyorsa Chrome üzerinden HTTPS ile aç ve site ayarlarından hareket sensörlerine izin ver.';
+ }catch(err){
+   statusEl.textContent=err.message || 'Sensör başlatılamadı. Chrome ile tekrar dene.';
+   startBtn.disabled=false;
+ }
+}
+startBtn.addEventListener('click',start);
+</script>
+</body>
+</html>
