@@ -27,6 +27,8 @@ main {
  padding:24px 16px 40px;
  display:grid;
  gap:14px;
+ position:relative;
+ z-index:1;
 }
 header {text-align:center;padding:12px}
 .logo {color:var(--cyan);font-size:12px;letter-spacing:.2em;font-weight:800}
@@ -46,6 +48,7 @@ button {
  border:0;border-radius:13px;padding:13px;
  background:var(--cyan);color:#061321;
  font-weight:800;font-size:14px;width:100%;cursor:pointer;
+ touch-action:manipulation;
 }
 button.secondary {background:#203958;color:var(--white);border:1px solid #365575}
 .status {
@@ -130,12 +133,13 @@ button.secondary {background:#203958;color:var(--white);border:1px solid #365575
 
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
 <script>
-window.addEventListener('error', ev => {
+window.onerror = function(msg, url, line, col, err) {
  const st = document.getElementById('status');
  if (st) {
-  st.textContent = 'Sayfa hatası: ' + (ev.message || 'Bilinmeyen hata') + (ev.lineno ? ' (Satır ' + ev.lineno + ')' : '');
+  st.textContent = 'Hata: ' + msg + (line ? ' (Satır ' + line + ')' : '');
  }
-});
+ return false;
+};
 
 const $ = id => document.getElementById(id);
 
@@ -143,6 +147,7 @@ let observer = null;
 let selected = null;
 let watchTimer = null;
 let latestCoords = {};
+let sensorsActive = false;
 
 function getBodies() {
  if (!window.Astronomy || !Astronomy.Body) return [];
@@ -298,7 +303,8 @@ function updatePlanets() {
   now.toLocaleTimeString('tr-TR');
 }
 
-$('locBtn').onclick = () => {
+function requestLocation() {
+ $('status').textContent = 'Konum butonu tetiklendi...';
  if (!navigator.geolocation) {
   $('loc').textContent = 'Bu tarayıcı konum özelliğini desteklemiyor.';
   return;
@@ -336,7 +342,7 @@ $('locBtn').onclick = () => {
    maximumAge: 30000
   }
  );
-};
+}
 
 let smoothAz = null;
 let smoothAlt = null;
@@ -400,26 +406,35 @@ function handleOrientation(e) {
  $('status').textContent = '3B sensör verisi alınıyor. Üst kenarı hedefe doğrult.';
 }
 
-$('sensorBtn').onclick = async () => {
+async function startSensors() {
+ $('status').textContent = 'Sensör butonu tetiklendi...';
  try {
   if (!('DeviceOrientationEvent' in window)) {
-   throw Error('Bu tarayıcı yön sensörünü desteklemiyor.');
+   throw new Error('Bu tarayıcı yön sensörünü desteklemiyor.');
   }
 
   if (typeof DeviceOrientationEvent.requestPermission === 'function') {
    const permission = await DeviceOrientationEvent.requestPermission();
    if (permission !== 'granted') {
-    throw Error('Sensör izni verilmedi.');
+    throw new Error('Sensör izni verilmedi.');
    }
   }
 
-  window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-  window.addEventListener('deviceorientation', handleOrientation, true);
+  if (!sensorsActive) {
+   window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+   window.addEventListener('deviceorientation', handleOrientation, true);
+   sensorsActive = true;
+  }
+
   $('sensorBtn').textContent = 'SENSÖRLER AÇIK';
+  $('status').textContent = 'Sensör dinleyicileri aktif. Telefonu hareket ettir veya 8 çiz.';
  } catch (e) {
-  $('status').textContent = e.message + ' Tarayıcı ve site sensör izinlerini kontrol et.';
+  $('status').textContent = e.message + ' (HTTPS veya tarayıcı izinlerini kontrol et.)';
  }
-};
+}
+
+$('sensorBtn').addEventListener('click', startSensors);
+$('locBtn').addEventListener('click', requestLocation);
 
 if (!window.Astronomy) {
  $('planets').innerHTML =
